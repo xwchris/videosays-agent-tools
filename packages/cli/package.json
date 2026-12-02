@@ -1,6 +1,6 @@
 {
   "name": "videosays",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Videosays CLI for video transcripts, spoken scripts, subtitles, and batch transcription.",
   "type": "module",
   "bin": {
