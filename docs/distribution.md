@@ -2,6 +2,14 @@
 
 Use this checklist when publishing or updating the Videosays agent skill.
 
+## Release receipt — 2026-12-02
+
+- npm serves `videosays@1.4.0` as `latest`. A clean-cache install and the registry tarball were verified. Production previews returned the China National Museum's public works and the five entries in the 小江湖 collection. The transcribing submission path was exercised in isolated tests.
+- The [GitHub Skill release](https://github.com/xwchris/videosays-agent-tools/releases/tag/skill-v1.4.0) includes the portable, Chinese-description and WorkBuddy ZIPs. All three downloads matched the local release artifacts.
+- ClawHub serves `@wegofuture/videosays@1.4.0` as `latest`. The published skill matches the canonical SHA-256 `590a8ce35472e32f50963b53e0fe4abcffe55d24b9bd632f492241a36cc2e34f`. Moderation reported clean. The version scan flags the existing use of `npx -y videosays@latest` because the installed code may change between runs.
+- Both public websites serve the same canonical file from web commit `aeb40dc`. China activated release `7af4631f9f74eaa941f1d10af982b054718d7894`.
+- The WorkBuddy package is downloadable on GitHub. A native marketplace update requires a signed-in publisher session.
+
 ## Release receipt — 2026-09-20
 
 - npm CLI: `videosays@1.3.0` is the registry `latest`. Skill commands use `npx -y videosays@latest`; CLI and Skill releases are no longer version-coupled.
