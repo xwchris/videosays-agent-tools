@@ -7,6 +7,7 @@ import { homedir, platform } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { diagnoseEndpoint, requestWithPreferredProtocol } from './http-transport.js';
+import { bindSourceSubmission, CONTENT_POLICY_VERSION, selectSourceItems, sourceKind, sourceListing } from './douyin-source.js';
 import { DEFAULT_API_URL, getApiUrl, getWebsiteUrl, resolveWebsiteLink } from './origins.js';
 
 const require = createRequire(import.meta.url);
@@ -52,6 +53,9 @@ function error(message, details = {}) {
   console.error(colors.red(`Error: ${normalizedError.message}`));
   if (normalizedError.code) {
     console.error(`Code: ${normalizedError.code}`);
+  }
+  for (const field of ['requiredMinutes', 'availableMinutes', 'missingMinutes']) {
+    if (Number.isFinite(normalizedError[field])) console.error(`${field}: ${normalizedError[field]}`);
   }
   if (normalizedError.next) {
     console.error(`Next: ${normalizedError.next}`);
@@ -173,7 +177,7 @@ async function requestJson(method, path, body, options = {}) {
         method,
         headers,
         body: requestBody,
-        signal: AbortSignal.timeout(12_000),
+        signal: AbortSignal.timeout(options.timeoutMs ?? 12_000),
       }, attempt);
     } catch (networkError) {
       lastNetworkError = networkError;
@@ -207,7 +211,10 @@ async function requestJson(method, path, body, options = {}) {
       error(apiError?.message || `Request failed (${response.status})`, {
         code,
         status: response.status,
-        next: data.next || apiError?.next || retryHint,
+        requiredMinutes: data.requiredMinutes,
+        availableMinutes: data.availableMinutes,
+        missingMinutes: data.missingMinutes,
+        next: data.next || apiError?.next || (code === 'insufficient_credits' ? 'videosays balance' : retryHint),
         rechargeUrl: data.rechargeUrl || apiError?.rechargeUrl,
       });
     }
@@ -711,6 +718,81 @@ async function cmdBatch(args = [], rawArgs = []) {
   else outputBatch(batchWithNext(batchWithSubmissionId(batch, submissionId)), optionValue(rawArgs, '--output'));
 }
 
+async function cmdSource(rawArgs) {
+  const [action, ...args] = rawArgs;
+  if (!['preview', 'show', 'more', 'submit'].includes(action)) {
+    error('Usage: videosays source <preview|show|more|submit> ...');
+  }
+  const allowed = {
+    preview: ['--kind'],
+    show: [],
+    more: [],
+    submit: ['--select', '--force-new', '--submission-id'],
+  }[action];
+  const options = new Map();
+  const positional = [];
+  for (let i = 0; i < args.length; i++) {
+    const token = args[i];
+    if (!token.startsWith('-')) {
+      positional.push(token);
+      continue;
+    }
+    if (!allowed.includes(token) || options.has(token)) error(`Unexpected option: ${token}`);
+    if (token === '--force-new') options.set(token, true);
+    else {
+      const value = args[++i];
+      if (!value || value.startsWith('-')) error(`Missing value for ${token}.`);
+      options.set(token, value);
+    }
+  }
+  if (positional.length !== 1) error(`Provide one ${action === 'preview' ? 'quoted link or share text' : 'source ID'} for source ${action}.`);
+  const [input] = positional;
+  const base = '/api/v1/transcription-sources';
+  if (action === 'preview') {
+    const kind = sourceKind(input, options.get('--kind'));
+    const { source } = await apiCall('POST', `${base}/resolve`, { input, kind }, { timeoutMs: 60_000 });
+    outputBatch(sourceListing(source));
+    return;
+  }
+  if (!UUID_PATTERN.test(input)) error('Use the sourceId UUID returned by source preview.', { code: 'invalid_source_id' });
+  const path = `${base}/${input}`;
+  if (action === 'more') {
+    const source = await apiCall('POST', `${path}/pages`, undefined, { timeoutMs: 60_000 });
+    outputBatch(sourceListing(source, input));
+    return;
+  }
+  const selection = options.get('--select');
+  if (action === 'submit' && !selection) error('Provide the list numbers to transcribe with --select 2,5-8.');
+  const listing = sourceListing(await apiCall('GET', path), input);
+  if (action === 'show') {
+    outputBatch(listing);
+    return;
+  }
+  const sourceItemIds = selectSourceItems(listing, selection);
+  const submissionId = submissionIdFor(args);
+  const body = {
+    sourceItemIds,
+    options: { duplicatePolicy: options.has('--force-new') ? 'force_new' : 'reuse' },
+    contentPolicyVersion: CONTENT_POLICY_VERSION,
+    tracking: { ...getClientTracking(), submissionId },
+  };
+  bindSourceSubmission(submissionId, API_URL, input, body);
+  progress(`submission_id=${submissionId}`);
+  const batch = await apiCall('POST', `${path}/batches`, body, {
+    headers: { 'Idempotency-Key': submissionId },
+    submissionId,
+    timeoutMs: 60_000,
+  });
+  if (!batch.batchId || batch.identity?.sourceId !== input || !Array.isArray(batch.items)
+    || batch.items.length !== sourceItemIds.length
+    || batch.items.some((item, index) => item.task?.source?.sourceItemId !== sourceItemIds[index])) {
+    error('Batch receipt does not match this selection. Check the submission before creating another batch.', {
+      code: 'source_receipt_mismatch',
+    });
+  }
+  outputBatch(batchWithNext(batchWithSubmissionId(batch, submissionId)));
+}
+
 async function cmdBalance() {
   const response = await apiCall('GET', '/api/v1/credits');
 
@@ -768,6 +850,10 @@ Usage:
   videosays batch continue <batch-id>
   videosays batch status <batch-id>
   videosays batch cancel <batch-id>
+  videosays source preview "<Douyin link or share text>" [--kind creator|collection]
+  videosays source show <source-id>
+  videosays source more <source-id>
+  videosays source submit <source-id> --select 2,5-8 [--force-new] [--submission-id <uuid>]
   videosays balance
   videosays history [limit]
   videosays doctor
@@ -850,6 +936,13 @@ switch (command) {
     break;
   case 'batch':
     await cmdBatch(args.slice(1), rawArgs);
+    break;
+  case 'source':
+    try {
+      await cmdSource(rawArgs.slice(1));
+    } catch (err) {
+      error(err.message, { code: err.code });
+    }
     break;
   case 'balance':
   case 'credits':

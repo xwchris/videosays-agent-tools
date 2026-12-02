@@ -38,6 +38,16 @@ videosays status "<task-id>"
 
 ## Commands
 
+For a Douyin creator or collection, run `source preview` and keep its `sourceId`.
+The JSON lists each video's one-based number, title, availability, publication time and duration.
+Use `source show` to read the saved list or `source more` to append a page.
+Submit 1–100 available numbers from that list. For example, `--select 2,5-8` selects five videos.
+Track the returned batch with `batch status <batch-id>`. Preview and paging do not start transcription.
+For a short link, pass the source kind given by the person sharing it.
+Submit only public content you have the right to process under the Videosays Terms.
+Use the same source, selection, options and submission ID to recover an interrupted submission.
+The CLI keeps the request fingerprint in `~/.videosays-source-submissions/` to detect accidental reuse of an ID.
+
 ```bash
 videosays login
 videosays login --api-key <api-key>
@@ -53,6 +63,10 @@ videosays transcribe <video-link-or-share-text> --format vtt
 videosays status <taskId>
 videosays status <taskId> --format srt
 videosays batch <links.txt>
+videosays source preview "<Douyin link or share text>" [--kind creator|collection]
+videosays source show <source-id>
+videosays source more <source-id>
+videosays source submit <source-id> --select 2,5-8 [--force-new] [--submission-id <uuid>]
 videosays batch <links.txt> --force-new
 videosays batch <links.txt> --submission-id <uuid>
 videosays batch status <batch-id>

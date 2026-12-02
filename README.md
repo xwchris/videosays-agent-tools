@@ -165,6 +165,10 @@ videosays transcribe <video-link-or-share-text> --format vtt
 videosays status <taskId>
 videosays status <taskId> --format srt
 videosays batch <links.txt>
+videosays source preview "<Douyin link or share text>" [--kind creator|collection]
+videosays source show <source-id>
+videosays source more <source-id>
+videosays source submit <source-id> --select 2,5-8 [--force-new] [--submission-id <uuid>]
 videosays batch <links.txt> --force-new
 videosays batch <links.txt> --submission-id <uuid>
 videosays batch status <batch-id>
